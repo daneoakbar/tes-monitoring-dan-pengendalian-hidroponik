@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Panel Monitoring Hidroponik</title>
+  <style>
+    body {
+      font-family: "Poppins", sans-serif;
+      background-color: #f5f6fa;
+      color: #2f3640;
+      text-align: center;
+      margin: 0;
+      padding: 0;
+    }
+    header {
+      background-color: #273c75;
+      color: white;
+      padding: 15px 0;
+      font-size: 1.5em;
+      letter-spacing: 1px;
+    }
+    #datetime {
+      font-size: 0.9em;
+      color: #dcdde1;
+    }
+    .container {
+      margin: 30px auto;
+      background: white;
+      width: 400px;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+    h3 {
+      margin-top: 0;
+      color: #192a56;
+    }
+    .value {
+      font-size: 1.4em;
+      margin: 10px 0;
+    }
+    .status {
+      font-size: 1em;
+      margin-top: 10px;
+    }
+    select {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-weight: 600;
+    }
+    button {
+      margin: 5px;
+      padding: 10px 20px;
+      font-size: 1em;
+      border-radius: 10px;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .on {
+      background-color: #27ae60;
+      color: white;
+    }
+    .off {
+      background-color: #c0392b;
+      color: white;
+    }
+    .disabled {
+      opacity: 0.6;
+      pointer-events: none;
+    }
+    .relay-status {
+      display: inline-block;
+      margin-top: 5px;
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-weight: bold;
+      color: white;
+    }
+    .on-status {
+      background-color: #2ecc71;
+    }
+    .off-status {
+      background-color: #e74c3c;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    Monitoring Hidroponik
+    <div id="datetime"></div>
+  </header>
+
+  <div class="container">
+    <h3>Data Sensor</h3>
+    <div class="value">pH: <span id="ph">--</span></div>
+    <div class="value">TDS: <span id="tds">--</span> ppm</div>
+
+    <p>Mode Kontrol:</p>
+    <select id="mode">
+      <option value="manual">Manual</option>
+      <option value="auto">Auto</option>
+    </select>
+
+    <h3>Kontrol Pompa</h3>
+    <div>
+      <p><strong>Pompa Nutrisi (Relay 1)</strong></p>
+      <button id="r1on" class="on">ON</button>
+      <button id="r1off" class="off">OFF</button>
+      <div id="status1" class="relay-status off-status">OFF</div>
+    </div>
+
+    <div>
+      <p><strong>Pompa pH (Relay 2)</strong></p>
+      <button id="r2on" class="on">ON</button>
+      <button id="r2off" class="off">OFF</button>
+      <div id="status2" class="relay-status off-status">OFF</div>
+    </div>
+
+    <p class="status" id="statusText">Terhubung ke ESP32...</p>
+  </div>
+
+  <script>
+    // === GANTI IP SESUAI IP ESP32-MU ===
+    const espIp = "http://192.168.1.41";
+
+    async function fetchData() {
+      try {
+        const res = await fetch(`${espIp}/api/data`);
+        const data = await res.json();
+
+        document.getElementById("ph").innerText = data.ph.toFixed(2);
+        document.getElementById("tds").innerText = data.tds;
+        document.getElementById("mode").value = data.mode;
+
+        updateRelayStatus("status1", data.relay1);
+        updateRelayStatus("status2", data.relay2);
+
+        if (data.mode === "auto") {
+          disableManual(true);
+        } else {
+          disableManual(false);
+        }
+
+        document.getElementById("statusText").innerText =
+          `Mode: ${data.mode.toUpperCase()} | Relay1: ${data.relay1 ? "ON" : "OFF"} | Relay2: ${data.relay2 ? "ON" : "OFF"}`;
+      } catch (err) {
+        document.getElementById("statusText").innerText = "⚠️ Gagal mengambil data dari ESP32";
+      }
+    }
+
+    function updateRelayStatus(elementId, state) {
+      const el = document.getElementById(elementId);
+      if (state) {
+        el.classList.remove("off-status");
+        el.classList.add("on-status");
+        el.innerText = "ON";
+      } else {
+        el.classList.remove("on-status");
+        el.classList.add("off-status");
+        el.innerText = "OFF";
+      }
+    }
+
+    async function setRelay(relay, state) {
+      await fetch(`${espIp}/api/relay?relay=${relay}&state=${state}`);
+      fetchData();
+    }
+
+    async function setMode() {
+      const mode = document.getElementById("mode").value;
+      await fetch(`${espIp}/api/mode?mode=${mode}`);
+      fetchData();
+    }
+
+    function disableManual(disable) {
+      const buttons = document.querySelectorAll("button");
+      buttons.forEach(btn => {
+        if (disable) btn.classList.add("disabled");
+        else btn.classList.remove("disabled");
+      });
+    }
+
+    // Tombol event listener
+    document.getElementById("mode").addEventListener("change", setMode);
+    document.getElementById("r1on").addEventListener("click", () => setRelay(1, "on"));
+    document.getElementById("r1off").addEventListener("click", () => setRelay(1, "off"));
+    document.getElementById("r2on").addEventListener("click", () => setRelay(2, "on"));
+    document.getElementById("r2off").addEventListener("click", () => setRelay(2, "off"));
+
+    // Update waktu
+    function updateTime() {
+      const now = new Date();
+      document.getElementById("datetime").innerText = now.toLocaleString("id-ID");
+    }
+
+    // Interval fetch
+    setInterval(fetchData, 3000);
+    setInterval(updateTime, 1000);
+    fetchData();
+    updateTime();
+  </script>
+</body>
+</html>
